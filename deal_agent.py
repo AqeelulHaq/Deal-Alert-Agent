@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 PREFS_PATH = Path(os.environ.get("PREFS_PATH", ROOT / "preferences.json"))
 SEEN_PATH = Path(os.environ.get("SEEN_PATH", ROOT / "data" / "seen.json"))
 TELEGRAM_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")
-UA = "Mozilla/5.0 (compatible; DealAlertAgent/1.0; +personal-use)"
+UA = "Mozilla/5.0 (compatible; DealAlertAgent/1.0; personal use, low frequency)"
 MAX_BYTES = 3_000_000
 RETRIES = 3
 log = logging.getLogger("deal-agent")
@@ -32,7 +32,8 @@ def http_get(url, timeout=20):
     last = None
     for attempt in range(1, RETRIES + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-IN,en;q=0.9"})
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-IN,en;q=0.9",
+                                                       "Accept": "application/json,application/xml,text/html;q=0.9,*/*;q=0.5"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = r.read(MAX_BYTES + 1)
                 if len(data) > MAX_BYTES:
@@ -41,6 +42,8 @@ def http_get(url, timeout=20):
         except Exception as e:  # noqa
             last = e
             log.warning("GET %s failed (attempt %d/%d): %s", url, attempt, RETRIES, e)
+            if isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 403, 404, 410):
+                break  # blocked or wrong URL: retrying won't help
             if attempt < RETRIES:
                 time.sleep(2 ** attempt)
     raise last
@@ -128,12 +131,49 @@ def extract_rss(page, base_url):
     return deals
 
 
+def extract_shopify(page, base_url):
+    """Shopify public storefront JSON: https://<store>/collections/<name>/products.json
+    Prices are in the store's currency (assumed INR for Indian stores). Only items with
+    compare_at_price > price (a real markdown) are returned, with discount_pct."""
+    deals = []
+    try:
+        products = json.loads(page).get("products", [])
+    except (ValueError, AttributeError):
+        log.warning("not Shopify JSON: %s", base_url)
+        return deals
+    parts = urllib.parse.urlparse(base_url)
+    root = f"{parts.scheme}://{parts.netloc}"
+    for pr in products[:250]:
+        best = None
+        for v in pr.get("variants", []):
+            price, was = parse_price(v.get("price")), parse_price(v.get("compare_at_price"))
+            if v.get("available") is False or price is None or not was or was <= price:
+                continue
+            if best is None or price < best[0]:
+                best = (price, was)
+        if best and pr.get("title") and pr.get("handle"):
+            deals.append({"title": pr["title"].strip(), "price": best[0], "brand": pr.get("vendor"),
+                          "url": f'{root}/products/{pr["handle"]}',
+                          "discount_pct": round((1 - best[0] / best[1]) * 100)})
+    return deals
+
+
+def detect_kind(page, url):
+    head = page.lstrip()[:600].lower()
+    if "<rss" in head or "<feed" in head or "<?xml" in head:
+        return "rss"
+    if head.startswith("{") and '"products"' in page[:2000]:
+        return "shopify"
+    return "jsonld"
+
+
 def fetch_source(src):
     page = http_get(src["url"])
     kind = src.get("type", "auto")
     if kind == "auto":
-        kind = "rss" if page.lstrip()[:200].lower().find("<rss") >= 0 or "<feed" in page[:500].lower() else "jsonld"
-    deals = extract_rss(page, src["url"]) if kind == "rss" else extract_jsonld(page, src["url"])
+        kind = detect_kind(page, src["url"])
+    extract = {"rss": extract_rss, "shopify": extract_shopify}.get(kind, extract_jsonld)
+    deals = extract(page, src["url"])
     for d in deals:
         d["source"] = src.get("name", src["url"])
         d["brand"] = d["brand"] or src.get("brand")
@@ -152,6 +192,8 @@ def in_bands(price, bands):
 
 def matches(deal, user, types_map):
     if not in_bands(deal["price"], user["price_bands"]):
+        return False
+    if deal.get("discount_pct") is not None and deal["discount_pct"] < user.get("min_discount_pct", 0):
         return False
     text = f'{deal["title"]} {deal.get("brand") or ""}'.lower()
     brands = [b.lower() for b in user.get("brands", [])]
@@ -210,6 +252,8 @@ def tg_send(token, chat_id, text):
 
 def fmt(deal, url, tagged, disclosure):
     t = f'🔥 <b>{html.escape(deal["title"][:150])}</b>\n💰 ₹{deal["price"]:,.0f}'
+    if deal.get("discount_pct"):
+        t += f' ({deal["discount_pct"]}% off)'
     if deal.get("brand"):
         t += f' · {html.escape(str(deal["brand"]))}'
     t += f'\n🛒 {html.escape(deal["source"])}\n<a href="{html.escape(url, quote=True)}">View deal</a>'
@@ -251,14 +295,27 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--test", action="store_true")
+    ap.add_argument("--probe", action="store_true", help="check every source URL and print what works (sends nothing)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_ids = parse_chat_ids(os.environ.get("TELEGRAM_CHAT_IDS", ""))
-    if not args.dry_run and (not token or not chat_ids):
+    if not (args.dry_run or args.probe) and (not token or not chat_ids):
         log.error("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS (or use --dry-run).")
         return 2
+
+    if args.probe:
+        cfg = json.loads(PREFS_PATH.read_text())
+        urls = [(x.get("name", x["url"]), x) for x in cfg.get("sources", []) + cfg.get("probe_candidates", [])]
+        print("\nPROBE RESULTS (this is what the GitHub runner can actually reach):")
+        for name, src in urls:
+            try:
+                n = len(fetch_source(src))
+                print(f"  {'OK  ' if n else 'EMPTY'} {n:4d} deals  {name}  {src['url']}")
+            except Exception as e:
+                print(f"  FAIL       {name}  {src['url']}  ({str(e)[:60]})")
+        return 0
 
     if args.test:
         ok = all([tg_send(token, c, "✅ Deal Alert Agent is connected. Alerts will show up here.")
@@ -320,3 +377,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
