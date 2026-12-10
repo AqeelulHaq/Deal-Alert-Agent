@@ -13,7 +13,7 @@ Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_IDS ("name:123456,name2:789012")
 import argparse, html, json, logging, os, re, sys, time
 import urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -21,7 +21,7 @@ PREFS_PATH = Path(os.environ.get("PREFS_PATH", ROOT / "preferences.json"))
 SEEN_PATH = Path(os.environ.get("SEEN_PATH", ROOT / "data" / "seen.json"))
 TELEGRAM_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")
 UA = "Mozilla/5.0 (compatible; DealAlertAgent/1.0; personal use, low frequency)"
-MAX_BYTES = 3_000_000
+MAX_BYTES = 6_000_000  # per page; Shopify is fetched in small pages so this is plenty
 RETRIES = 3
 log = logging.getLogger("deal-agent")
 
@@ -154,7 +154,7 @@ def extract_shopify(page, base_url):
         if best and pr.get("title") and pr.get("handle"):
             deals.append({"title": pr["title"].strip(), "price": best[0], "brand": pr.get("vendor"),
                           "url": f'{root}/products/{pr["handle"]}',
-                          "discount_pct": round((1 - best[0] / best[1]) * 100)})
+                          "was": best[1], "discount_pct": round((1 - best[0] / best[1]) * 100)})
     return deals
 
 
@@ -167,18 +167,44 @@ def detect_kind(page, url):
     return "jsonld"
 
 
+def with_params(url, **params):
+    p = urllib.parse.urlparse(url)
+    q = dict(urllib.parse.parse_qsl(p.query))
+    q.update({k: str(v) for k, v in params.items()})
+    return urllib.parse.urlunparse(p._replace(query=urllib.parse.urlencode(q)))
+
+
 def fetch_source(src):
-    page = http_get(src["url"])
     kind = src.get("type", "auto")
+    page_size = int(src.get("page_size", 60))
+    max_pages = max(1, min(int(src.get("pages", 3)), 10))  # hard bound: never more than 10 requests
+    url = with_params(src["url"], limit=page_size, page=1) if kind == "shopify" else src["url"]
+    page = http_get(url)
     if kind == "auto":
         kind = detect_kind(page, src["url"])
-    extract = {"rss": extract_rss, "shopify": extract_shopify}.get(kind, extract_jsonld)
-    deals = extract(page, src["url"])
+    if kind == "shopify":
+        deals, n_prod = extract_shopify(page, url), _count_products(page)
+        for pg in range(2, max_pages + 1):
+            if n_prod < page_size:  # last page reached
+                break
+            time.sleep(1)
+            page = http_get(with_params(url, page=pg))
+            n_prod = _count_products(page)
+            deals += extract_shopify(page, url)
+    else:
+        deals = (extract_rss if kind == "rss" else extract_jsonld)(page, src["url"])
     for d in deals:
         d["source"] = src.get("name", src["url"])
         d["brand"] = d["brand"] or src.get("brand")
     log.info("source %-24s -> %d deals", src.get("name", src["url"]), len(deals))
     return deals
+
+
+def _count_products(page):
+    try:
+        return len(json.loads(page).get("products", []))
+    except (ValueError, AttributeError):
+        return 0
 
 
 # ---------- filtering ----------
@@ -205,6 +231,14 @@ def matches(deal, user, types_map):
         if not any(re.search(r"\b" + re.escape(k.lower()), text) for k in kws):
             return False
     return True
+
+
+def channel_ok(deal, ch, types_map):
+    """Auto quality gate for the public channel. Needs a REAL markdown (was-price known)."""
+    if not deal.get("discount_pct") or deal["discount_pct"] < ch.get("min_discount_pct", 30):
+        return False
+    return matches(deal, {"price_bands": ch.get("price_bands", ["0-5000"]), "brands": ch.get("brands", []),
+                          "product_types": ch.get("product_types", [])}, types_map)
 
 
 # ---------- affiliate ----------
@@ -250,13 +284,19 @@ def tg_send(token, chat_id, text):
     return False
 
 
+def today_ist():
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y")
+
+
 def fmt(deal, url, tagged, disclosure):
     t = f'🔥 <b>{html.escape(deal["title"][:150])}</b>\n💰 ₹{deal["price"]:,.0f}'
+    if deal.get("was"):
+        t = t.replace("💰", f'💰 <s>₹{deal["was"]:,.0f}</s> →', 1)
     if deal.get("discount_pct"):
         t += f' ({deal["discount_pct"]}% off)'
     if deal.get("brand"):
         t += f' · {html.escape(str(deal["brand"]))}'
-    t += f'\n🛒 {html.escape(deal["source"])}\n<a href="{html.escape(url, quote=True)}">View deal</a>'
+    t += f'\n🛒 {html.escape(deal["source"])} · {today_ist()}\n<a href="{html.escape(url, quote=True)}">View deal</a>'
     if tagged and disclosure:
         t += f"\n<i>{html.escape(disclosure)}</i>"
     return t
@@ -301,25 +341,35 @@ def main():
 
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_ids = parse_chat_ids(os.environ.get("TELEGRAM_CHAT_IDS", ""))
-    if not (args.dry_run or args.probe) and (not token or not chat_ids):
-        log.error("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS (or use --dry-run).")
+    channel = os.environ.get("TELEGRAM_CHANNEL_ID", "").strip()
+    if not (args.dry_run or args.probe) and (not token or not (chat_ids or channel)):
+        log.error("Set TELEGRAM_BOT_TOKEN plus TELEGRAM_CHAT_IDS and/or TELEGRAM_CHANNEL_ID (or use --dry-run).")
         return 2
 
     if args.probe:
         cfg = json.loads(PREFS_PATH.read_text())
         urls = [(x.get("name", x["url"]), x) for x in cfg.get("sources", []) + cfg.get("probe_candidates", [])]
-        print("\nPROBE RESULTS (this is what the GitHub runner can actually reach):")
+        rows = []
         for name, src in urls:
             try:
                 n = len(fetch_source(src))
-                print(f"  {'OK  ' if n else 'EMPTY'} {n:4d} deals  {name}  {src['url']}")
+                rows.append(("OK" if n else "EMPTY", n, name, ""))
             except Exception as e:
-                print(f"  FAIL       {name}  {src['url']}  ({str(e)[:60]})")
+                rows.append(("FAIL", 0, name, str(e)[:40]))
+            time.sleep(1)
+        lines = ["", "===== PROBE SUMMARY ====="] + [
+            f"{st:5} {n:4d}  {name} {err}" for st, n, name, err in rows]
+        print("\n".join(lines))
+        summ = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summ:
+            with open(summ, "a") as f:
+                f.write("### Probe summary\n\n| Status | Deals | Source | Note |\n|---|---|---|---|\n")
+                f.write("".join(f"| {st} | {n} | {name} | {err} |\n" for st, n, name, err in rows))
         return 0
 
     if args.test:
         ok = all([tg_send(token, c, "✅ Deal Alert Agent is connected. Alerts will show up here.")
-                  for c in chat_ids.values()])
+                  for c in list(chat_ids.values()) + ([channel] if channel else [])])
         return 0 if ok else 1
 
     cfg = json.loads(PREFS_PATH.read_text())
@@ -369,6 +419,27 @@ def main():
             else:
                 log.error("send failed for %s, will retry next run", name)
                 break
+    # ----- public channel: automatic quality rules, no manual picking -----
+    ch = s.get("channel", {})
+    if ch.get("enabled") and (channel or args.dry_run):
+        day_ago = time.time() - 86400
+        today_posts = sum(1 for k, v in seen.items() if k.startswith("chan|") and v >= day_ago)
+        room = min(int(ch.get("max_posts_per_run", 5)), int(ch.get("max_posts_per_day", 15)) - today_posts)
+        log.info("channel: %d posts today, room for %d this run", today_posts, max(room, 0))
+        eligible = [d for d in deals if channel_ok(d, ch, types_map) and f'chan|{d["url"]}|{d["price"]:.0f}' not in seen]
+        eligible.sort(key=lambda d: -d["discount_pct"])  # stable: keeps store order on ties
+        for d in eligible[:max(room, 0)]:
+            url, tagged = apply_affiliate(d["url"], aff)
+            msg = fmt(d, url, tagged, aff.get("disclosure", "affiliate link"))
+            if args.dry_run:
+                print(f"--- to CHANNEL ---\n{msg}\n")
+            elif tg_send(token, channel, msg):
+                seen[f'chan|{d["url"]}|{d["price"]:.0f}'] = time.time()
+                sent += 1
+                time.sleep(3)  # channels are rate limited harder than DMs
+            else:
+                log.error("channel post failed (is the bot an admin of the channel?), will retry next run")
+                break
     if not args.dry_run:
         save_seen(seen, int(s.get("seen_ttl_days", 60)))
     log.info("done: %d alerts sent, %d/%d sources failed", sent, failed, len(sources))
@@ -377,4 +448,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-
