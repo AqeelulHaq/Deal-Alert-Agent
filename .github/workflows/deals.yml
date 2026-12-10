@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "run = normal, test = send hello message, dry-run = print only"
+        description: "run = normal, test = hello message, dry-run = print only, probe = check which sources work"
         default: "run"
         type: choice
-        options: [run, test, dry-run]
+        options: [run, test, dry-run, probe]
 
 permissions:
   contents: write   # needed to commit data/seen.json
@@ -36,10 +36,11 @@ jobs:
           case "$MODE" in
             test) python deal_agent.py --test ;;
             dry-run) python deal_agent.py --dry-run ;;
+            probe) python deal_agent.py --probe ;;
             *) python deal_agent.py ;;
           esac
       - name: Save seen deals
-        if: ${{ github.event.inputs.mode != 'test' && github.event.inputs.mode != 'dry-run' }}
+        if: ${{ github.event.inputs.mode != 'test' && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'probe' }}
         run: |
           git config user.name "deal-agent"
           git config user.email "deal-agent@users.noreply.github.com"
