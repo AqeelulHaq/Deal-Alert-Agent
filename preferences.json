@@ -20,7 +20,7 @@
   },
   "users": [
     {
-      "name": "sony",
+      "name": "aqeel",
       "brands": ["Nike", "Puma", "Adidas"],
       "product_types": ["shoes", "clothes"],
       "price_bands": ["0-1000", "1000-2500"]
