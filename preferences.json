@@ -1,0 +1,64 @@
+{
+  "_help": "Edit this file on GitHub. Price bands allowed: 0-1000, 1000-2500, 2500-5000. Remove a field to mean 'anything'.",
+  "settings": {
+    "max_alerts_per_user_per_run": 10,
+    "seen_ttl_days": 60,
+    "affiliate": {
+      "enabled": false,
+      "disclosure": "Affiliate link: I may earn a small commission at no extra cost to you.",
+      "rules": [
+        { "domain": "amazon.in", "param": "tag", "value": "YOUR_AMAZON_TAG-21" }
+      ]
+    }
+  },
+  "product_type_keywords": {
+    "shoes": ["shoe", "shoes", "sneaker", "sneakers", "slides", "sandals", "flip flop", "footwear", "trainer", "running"],
+    "clothes": ["t-shirt", "tee", "shirt", "hoodie", "jacket", "shorts", "joggers", "track pant", "jersey", "tights", "dress"],
+    "watches": ["watch", "smartwatch"],
+    "accessories": ["bag", "backpack", "cap", "socks", "wallet", "belt", "sunglasses"],
+    "electronics": ["earbuds", "headphones", "speaker", "charger", "power bank", "smartwatch"]
+  },
+  "users": [
+    {
+      "name": "sony",
+      "brands": ["Nike", "Puma", "Adidas"],
+      "product_types": ["shoes", "clothes"],
+      "price_bands": ["0-1000", "1000-2500"]
+    },
+    {
+      "name": "friend1",
+      "brands": ["Puma"],
+      "product_types": ["shoes", "accessories"],
+      "price_bands": ["0-2500", "2500-5000"]
+    }
+  ],
+  "sources": [
+    {
+      "name": "Puma India sale (example)",
+      "url": "https://in.puma.com/in/en/sale",
+      "type": "jsonld",
+      "brand": "Puma",
+      "enabled": true
+    },
+    {
+      "name": "Nike India sale (example)",
+      "url": "https://www.nike.com/in/w/sale-3yaep",
+      "type": "jsonld",
+      "brand": "Nike",
+      "enabled": true
+    },
+    {
+      "name": "Adidas India sale (example)",
+      "url": "https://www.adidas.co.in/sale",
+      "type": "jsonld",
+      "brand": "Adidas",
+      "enabled": true
+    },
+    {
+      "name": "My own search link or deal feed (add yours)",
+      "url": "https://example.com/deals.rss",
+      "type": "auto",
+      "enabled": false
+    }
+  ]
+}

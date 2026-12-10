@@ -1,0 +1,47 @@
+name: Deal Alert Agent
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"   # every 4 hours (UTC). Change the 4 to 3 or 6 if you like.
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run = normal, test = send hello message, dry-run = print only"
+        default: "run"
+        type: choice
+        options: [run, test, dry-run]
+
+permissions:
+  contents: write   # needed to commit data/seen.json
+
+concurrency:
+  group: deal-agent
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run agent
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          MODE: ${{ github.event.inputs.mode || 'run' }}
+        run: |
+          case "$MODE" in
+            test) python deal_agent.py --test ;;
+            dry-run) python deal_agent.py --dry-run ;;
+            *) python deal_agent.py ;;
+          esac
+      - name: Save seen deals
+        if: ${{ github.event.inputs.mode != 'test' && github.event.inputs.mode != 'dry-run' }}
+        run: |
+          git config user.name "deal-agent"
+          git config user.email "deal-agent@users.noreply.github.com"
+          git add data/seen.json
+          git diff --cached --quiet || (git commit -m "update seen deals" && git pull --rebase && git push)
