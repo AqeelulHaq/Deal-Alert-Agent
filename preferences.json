@@ -13,6 +13,20 @@
           "value": "YOUR_AMAZON_TAG-21"
         }
       ]
+    },
+    "channel": {
+      "_help": "Public channel auto-posts. Only real markdowns. Empty brands/product_types = any.",
+      "enabled": true,
+      "min_discount_pct": 30,
+      "price_bands": [
+        "0-1000",
+        "1000-2500",
+        "2500-5000"
+      ],
+      "brands": [],
+      "product_types": [],
+      "max_posts_per_run": 5,
+      "max_posts_per_day": 15
     }
   },
   "product_type_keywords": {
@@ -70,11 +84,15 @@
         "Nike",
         "Puma",
         "Adidas",
-        "Neeman's"
+        "Neeman's",
+        "Fire-Boltt",
+        "Noise"
       ],
       "product_types": [
         "shoes",
-        "clothes"
+        "clothes",
+        "watches",
+        "electronics"
       ],
       "price_bands": [
         "0-1000",
@@ -99,55 +117,69 @@
   ],
   "sources": [
     {
-      "name": "Neeman's sale (Shopify)",
-      "url": "https://neemans.com/collections/all/products.json?limit=250",
+      "name": "Neeman's (Shopify)",
+      "url": "https://neemans.com/collections/all/products.json",
       "type": "shopify",
       "enabled": true
     },
     {
-      "name": "r/dealsforindia (Reddit RSS)",
-      "url": "https://www.reddit.com/r/dealsforindia/new/.rss",
-      "type": "rss",
+      "name": "Superkicks sale",
+      "url": "https://www.superkicks.in/collections/sale/products.json",
+      "type": "shopify",
       "enabled": true
     },
     {
-      "name": "My own feed or Shopify link (add yours)",
-      "url": "https://example.com/collections/all/products.json?limit=250",
+      "name": "Superkicks Nike",
+      "url": "https://www.superkicks.in/collections/nike/products.json",
+      "type": "shopify",
+      "enabled": true
+    },
+    {
+      "name": "Superkicks Puma",
+      "url": "https://www.superkicks.in/collections/puma/products.json",
+      "type": "shopify",
+      "enabled": true
+    },
+    {
+      "name": "Superkicks Adidas",
+      "url": "https://www.superkicks.in/collections/adidas/products.json",
+      "type": "shopify",
+      "enabled": true
+    },
+    {
+      "name": "Fire-Boltt watches",
+      "url": "https://www.fireboltt.com/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true
+    },
+    {
+      "name": "Noise electronics",
+      "url": "https://www.gonoise.com/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true
+    },
+    {
+      "name": "ADD YOUR OWN Shopify store here",
+      "url": "https://STORE.com/collections/all/products.json",
       "type": "shopify",
       "enabled": false
     }
   ],
   "probe_candidates": [
     {
-      "name": "r/IndianFashionAddicts RSS",
-      "url": "https://www.reddit.com/r/IndianFashionAddicts/new/.rss",
-      "type": "rss"
-    },
-    {
-      "name": "r/frugalmaleindia RSS",
-      "url": "https://www.reddit.com/r/frugalmaleindia/new/.rss",
-      "type": "rss"
-    },
-    {
-      "name": "boAt (Shopify?)",
-      "url": "https://www.boat-lifestyle.com/collections/all/products.json?limit=250",
+      "name": "boAt",
+      "url": "https://www.boat-lifestyle.com/collections/all/products.json",
       "type": "shopify"
     },
     {
-      "name": "Desidime feed (guess)",
-      "url": "https://www.desidime.com/new.atom",
-      "type": "rss"
+      "name": "Snitch sale",
+      "url": "https://www.snitch.co.in/collections/sale/products.json",
+      "type": "shopify"
     },
     {
-      "name": "Freekaamaal feed (guess)",
-      "url": "https://freekaamaal.com/feed",
-      "type": "rss"
-    },
-    {
-      "name": "Puma sale page",
-      "url": "https://in.puma.com/in/en/puma-sale-collection",
-      "type": "jsonld",
-      "brand": "Puma"
+      "name": "Crepdog Crew",
+      "url": "https://crepdogcrew.com/collections/all/products.json",
+      "type": "shopify"
     }
   ]
 }
