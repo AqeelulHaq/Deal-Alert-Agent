@@ -105,14 +105,17 @@ prefs["sources"] = [{"name": "curated", "url": b + "/curated/products.json", "ty
                     {"name": "shopify", "url": b + "/products.json", "type": "shopify"},
                     {"name": "newsfeed", "url": b + "/news", "type": "rss", "content": True}]
 (Path(d) / "p.json").write_text(json.dumps(prefs)); Path(d, "seen.json").unlink()
-SENT.clear(); r = run(); print(r.stderr[-400:])
-dm = [u.unquote_plus(dict(x.split("=", 1) for x in s.split("&")).get("text", "")) for s in SENT]
+prefs["settings"]["digest"]["photo_sleep_seconds"] = 0
+(Path(d) / "p.json").write_text(json.dumps(prefs))
+SENT.clear(); r = run(); print(r.stderr[-400:]); SENT_FIRST = list(SENT)
+dm = [u.unquote_plus((lambda q: q.get("text") or q.get("caption", ""))(dict(x.split("=", 1) for x in s.split("&")))) for s in SENT]
 alltxt = "\n".join(dm); print(len(dm), "digest msgs"); print(dm[0][:500])
 assert len(dm) >= 2 and all(len(x) < 4000 for x in dm)
+assert any("photo=" in s for s in SENT_FIRST), "photo posts used"
 assert alltxt.count("<a href=") >= 8, "enough links"
 assert "Trend Story" in alltxt and "Full Price Shoes" in alltxt, "content + any-price product (no discount needed)"
 n1 = alltxt.count("<a href="); SENT.clear(); run()
-alltxt2 = "\n".join(u.unquote_plus(dict(x.split("=", 1) for x in s.split("&")).get("text", "")) for s in SENT)
+alltxt2 = "\n".join(u.unquote_plus((lambda q: q.get("text") or q.get("caption", ""))(dict(x.split("=", 1) for x in s.split("&")))) for s in SENT)
 import re as _re
 l1, l2 = set(_re.findall(r'href="([^"]+)"', alltxt)), set(_re.findall(r'href="([^"]+)"', alltxt2))
 assert not (l1 & l2), "digest dedupe: no link repeated"
