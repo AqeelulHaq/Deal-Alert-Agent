@@ -46,3 +46,56 @@ export TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_IDS=sony:111
 python deal_agent.py --dry-run
 python tests/mock_test.py   # offline self-test
 ```
+
+## Update v1.1: finding sources that work
+
+Big brand sites (Nike, Adidas, Puma) block GitHub's cloud servers (403) or move pages (404). Those are no longer defaults. New source types:
+- `shopify`: any Shopify store's public `/collections/all/products.json?limit=250`. Only real markdowns (compare-at price higher than price) are alerted, with "% off". Per-user `min_discount_pct` filters weak sales.
+- `rss`: deal-community feeds (e.g. Reddit `.rss`).
+- **Probe mode:** Actions tab -> Run workflow -> mode **probe**. It checks every source and `probe_candidates` from the real runner and prints OK / EMPTY / FAIL. Move the OK ones into `sources`.
+
+## Update v1.2: Nike / Puma / Adidas
+
+Their own sites block GitHub's servers, so we go through **Superkicks** (an Indian sneaker retailer on Shopify that sells all three). Defaults pull its `sale`, `nike`, `puma` and `adidas` collections. Honest caveat: many of these shoes cost more than INR 5,000, so the 0-5000 filter will hide them; you'll mostly see sale pairs under 5k. Shopify sources are fetched in small bounded pages (default 3 x 60 items, max 10 pages).
+
+## Update v1.3: free public channel, fully automatic (non-profit)
+
+The agent can also post the best deals to a public Telegram channel with zero manual picking. Affiliate links stay **off** (`settings.affiliate.enabled: false`), so no tags and no disclosure text appear.
+
+**Automatic rules** (`settings.channel` in preferences.json): only real markdowns (store shows a was-price), at least 30% off (`min_discount_pct`), price bands up to INR 5,000, best discount first, never reposted (seen.json), max 5 posts per run and 15 per rolling 24 hours. Each post shows product, was-price, price, % off, store, date and link. Feeds with no was-price (RSS) are never posted to the channel.
+
+**Create the channel (beginner steps):**
+1. Telegram -> menu -> **New Channel**. Name it, choose **Public**, pick a link like `t.me/yourdeals`, Create.
+2. Channel -> tap its name -> **Administrators** -> **Add Administrator** -> search your bot's username -> turn on **Post Messages** -> Save.
+3. On GitHub add a secret `TELEGRAM_CHANNEL_ID` with value `@yourdeals` (the link name with @).
+4. Actions -> Run workflow -> mode **test**: the channel should show the hello message. Then **dry-run** (prints what would be posted), then **run**.
+
+**Safety:** every loop is bounded (fixed sources, max 10 pages each, 3 retries, per-run and per-day post caps), a failed channel post stops the channel loop instead of retrying forever, and the job has a 10-minute hard timeout. Private alerts keep working with or without the channel.
+
+## Update v1.4: curated channel (trendy, varied, with photos)
+
+Channel posts are no longer "first N by discount". Settings are in `settings.channel`:
+1. **Hard gate:** real markdown, `min_discount_pct` (35), `min_price` (399, unless discount >= `floor_override_discount_pct` 60), must have a product image, price band, and none of `blocked_keywords` (slides, socks, cables...).
+2. **Score:** discount + price level + `priority_brands` + `trend_keywords` (hoodie, cargo, oversized, sneakers...) + per-source `weight`.
+3. **Variety:** max 2 posts per store, brand and category per run, and no repeated titles.
+4. **Format:** photo with caption: brand + name, was -> now, % off, category, sizes in stock, store, date, hashtags, link. If a photo fails it falls back to text.
+Edit the lists in preferences.json on GitHub to change the taste of the channel. Add stores by copying a `sources` line (any Shopify store's `/collections/all/products.json`).
+
+**Limits, honestly:** Myntra, Ajio, Amazon, Flipkart, Nykaa have no public product feed and forbid scraping, so they can't be used. Stores only count when they mark a real was-price (compare-at). Many streetwear brands never do, so they can return 0 deals. Run **probe** to see which sources work from GitHub.
+
+## Update v2: fully automatic digest (no manual runs)
+
+Once the files are in the repo, nothing else is manual. The workflow runs **every 2 hours** by itself (edit the `cron` line in `.github/workflows/deals.yml`; `0 * * * *` = hourly) and posts a **digest** to your channel: about 25 links in 3-4 messages. Discount does not matter. Each digest mixes products (any price within your bands) with "Trend reads" (fashion and sneaker news links).
+
+- **Settings:** `settings.digest` in preferences.json: `links_per_run`, `content_links_per_run`, `links_per_message`, `max_messages_per_run` (4), `max_messages_per_day` (60, the spam brake), `max_per_source`, `price_bands`, `blocked_keywords`.
+- **No repeats:** every posted link is remembered for 21 days in `data/seen.json` (committed back by the workflow). If fewer than `min_links_to_post` new links exist, that run is skipped instead of spamming.
+- **Add sources without touching code:** edit `sources` in preferences.json. Shopify store: `{"name":"X","url":"https://store.com/collections/all/products.json","type":"shopify"}`. News/blog feed: `{"name":"Y","url":"https://site.com/feed","type":"rss","content":true}`.
+- **Probe mode** still tells you which sources work from GitHub.
+- Private friend alerts and the curated channel mode (`settings.channel.enabled`) still exist and are separate from the digest.
+
+### What this agent cannot do (honest list)
+- **Reddit, Instagram, X/Twitter:** block GitHub's servers (Reddit returned 429) or forbid scraping. Reddit RSS is only in `probe_candidates`; it works only if the probe says OK.
+- **Myntra, Ajio, Amazon, Flipkart, Nykaa:** no public feed, scraping forbidden.
+- **Gmail:** needs OAuth login to your mailbox; not sane for a public repo bot.
+- **"AI agent":** this is a scheduled script, not an LLM. An LLM could later summarize or caption posts, but that needs a paid or rate-limited API, so it's out for now.
+- Scheduled runs can start a few minutes late, and GitHub pauses schedules on repos with 60 days of no activity (the seen.json commits normally keep it active).

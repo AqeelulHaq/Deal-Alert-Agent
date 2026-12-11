@@ -2,7 +2,7 @@ name: Deal Alert Agent
 
 on:
   schedule:
-    - cron: "0 */4 * * *"   # every 4 hours (UTC). Change the 4 to 3 or 6 if you like.
+    - cron: "0 */2 * * *"   # every 2 hours (UTC). Use "0 * * * *" for hourly.
   workflow_dispatch:
     inputs:
       mode:
