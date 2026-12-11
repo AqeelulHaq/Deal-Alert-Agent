@@ -104,13 +104,30 @@ def extract_jsonld(page, base_url):
 PRICE_RE = re.compile(r"(?:₹|Rs\.?|INR)\s*([\d,]+(?:\.\d+)?)", re.I)
 
 
+def _lenient_rss(page, base_url, content):
+    """Fallback for feeds that are not valid XML: pull <item> title/link with regexes."""
+    deals = []
+    for item in re.findall(r"<item[ >].*?</item>", page, re.S | re.I)[:100]:
+        t = re.search(r"<title[^>]*>(.*?)</title>", item, re.S | re.I)
+        l = re.search(r"<link[^>]*>(.*?)</link>", item, re.S | re.I)
+        if not (t and l):
+            continue
+        title = html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", t.group(1))).strip()
+        link = re.sub(r"<!\[CDATA\[|\]\]>", "", l.group(1)).strip()
+        m = PRICE_RE.search(title)
+        if title and link.startswith("http") and (m or content):
+            deals.append({"title": title, "price": parse_price(m.group(1)) if m else None, "brand": None,
+                          "url": link, "kind": "content" if content else "deal"})
+    return deals
+
+
 def extract_rss(page, base_url, content=False):
     deals = []
     try:
         root = ET.fromstring(page)
     except ET.ParseError as e:
-        log.warning("bad feed XML: %s", e)
-        return deals
+        log.warning("bad feed XML (%s), using lenient parser", e)
+        return _lenient_rss(page, base_url, content)
     for it in root.iter():
         tag = it.tag.split("}")[-1]
         if tag not in ("item", "entry"):
@@ -560,7 +577,11 @@ def main():
 
     if args.probe:
         cfg = json.loads(PREFS_PATH.read_text())
-        urls = [(x.get("name", x["url"]), x) for x in cfg.get("sources", []) + cfg.get("probe_candidates", [])]
+        digest_on = bool(cfg.get("settings", {}).get("digest", {}).get("enabled"))
+        urls = [(x.get("name", x["url"]), dict(x, any_price=digest_on))
+                for x in cfg.get("sources", []) if x.get("enabled", True)] + \
+               [(x.get("name", x["url"]) + " (candidate)", dict(x, any_price=digest_on))
+                for x in cfg.get("probe_candidates", [])]
         rows = []
         for name, src in urls:
             try:
