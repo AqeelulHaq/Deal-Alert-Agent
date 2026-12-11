@@ -371,18 +371,6 @@
       "content": true
     },
     {
-      "name": "Reddit r/streetwear RSS",
-      "url": "https://www.reddit.com/r/streetwear/new/.rss",
-      "type": "rss",
-      "content": true
-    },
-    {
-      "name": "Reddit r/Sneakers RSS",
-      "url": "https://www.reddit.com/r/Sneakers/new/.rss",
-      "type": "rss",
-      "content": true
-    },
-    {
       "name": "Google News: sneakers India (robots.txt disallows search, use at own risk)",
       "url": "https://news.google.com/rss/search?q=sneakers+india&hl=en-IN&gl=IN&ceid=IN:en",
       "type": "rss",
