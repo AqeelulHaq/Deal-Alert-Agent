@@ -15,9 +15,9 @@
       ]
     },
     "channel": {
-      "_help": "Public channel auto-posts. Only real markdowns. Empty brands/product_types = any.",
-      "enabled": true,
-      "min_discount_pct": 30,
+      "_help": "Auto-curation. Hard gate: real markdown, min_discount_pct, min_price (unless discount >= floor_override), image, price band. Then score (discount, price level, priority brand, trend words, ; blocked_keywords are never posted) and pick with variety caps per store/brand/category.",
+      "enabled": false,
+      "min_discount_pct": 35,
       "price_bands": [
         "0-1000",
         "1000-2500",
@@ -26,7 +26,97 @@
       "brands": [],
       "product_types": [],
       "max_posts_per_run": 5,
-      "max_posts_per_day": 15
+      "max_posts_per_day": 15,
+      "min_price": 399,
+      "floor_override_discount_pct": 60,
+      "require_image": true,
+      "max_per_store": 2,
+      "max_per_brand": 2,
+      "max_per_category": 2,
+      "priority_brands": [
+        "Nike",
+        "Adidas",
+        "Puma",
+        "Jordan",
+        "New Balance",
+        "Veirdo",
+        "Bonkers Corner",
+        "Mokobara",
+        "Bacca Bucci",
+        "Neeman's",
+        "Fire-Boltt",
+        "Noise",
+        "Jaywalking"
+      ],
+      "trend_keywords": [
+        "sneaker",
+        "sneakers",
+        "oversized",
+        "cargo",
+        "hoodie",
+        "jacket",
+        "bomber",
+        "baggy",
+        "streetwear",
+        "graphic",
+        "denim",
+        "varsity",
+        "smartwatch",
+        "earbuds",
+        "backpack",
+        "puffer",
+        "co-ord"
+      ],
+      "scoring": {
+        "discount_weight": 1.0,
+        "price_level_points": 15,
+        "brand_points": 25,
+        "trend_points": 12
+      },
+      "blocked_keywords": [
+        "slides",
+        "slipper",
+        "sock",
+        "socks",
+        "cable",
+        "charger",
+        "gift card",
+        "face mask",
+        "luggage cover",
+        "innerwear",
+        "brief",
+        "vest",
+        "strap"
+      ]
+    },
+    "digest": {
+      "_help": "Hands-off digest to the public channel: ~25 links per run in 3 messages. Any price/discount is fine. Content feeds fill the 'Trend reads' part.",
+      "enabled": true,
+      "links_per_run": 25,
+      "content_links_per_run": 6,
+      "links_per_message": 9,
+      "max_messages_per_run": 4,
+      "max_messages_per_day": 60,
+      "min_links_to_post": 8,
+      "max_per_source": 4,
+      "price_bands": [
+        "0-1000",
+        "1000-2500",
+        "2500-5000"
+      ],
+      "min_price": 0,
+      "discount_bias": 0.3,
+      "seen_ttl_days": 21,
+      "blocked_keywords": [
+        "gift card",
+        "face mask",
+        "luggage cover",
+        "cable",
+        "charger",
+        "insurance",
+        "protection plan",
+        "warranty"
+      ]
     }
   },
   "product_type_keywords": {
@@ -53,7 +143,20 @@
       "track pant",
       "jersey",
       "tights",
-      "dress"
+      "dress",
+      "oversized",
+      "sweatshirt",
+      "sweater",
+      "trouser",
+      "pants",
+      "cargo",
+      "denim",
+      "jeans",
+      "bomber",
+      "polo",
+      "kurta",
+      "co-ord",
+      "shirt"
     ],
     "watches": [
       "watch",
@@ -66,7 +169,20 @@
       "socks",
       "wallet",
       "belt",
-      "sunglasses"
+      "sunglasses",
+      "wallet",
+      "luggage",
+      "trolley",
+      "duffel",
+      "handbag",
+      "sling",
+      "jewellery",
+      "ring",
+      "necklace",
+      "earring",
+      "bracelet",
+      "perfume",
+      "fragrance"
     ],
     "electronics": [
       "earbuds",
@@ -74,7 +190,12 @@
       "speaker",
       "charger",
       "power bank",
-      "smartwatch"
+      "smartwatch",
+      "neckband",
+      "tws",
+      "smart watch",
+      "speaker",
+      "soundbar"
     ]
   },
   "users": [
@@ -120,42 +241,119 @@
       "name": "Neeman's (Shopify)",
       "url": "https://neemans.com/collections/all/products.json",
       "type": "shopify",
-      "enabled": true
+      "enabled": true,
+      "weight": 5
     },
     {
       "name": "Superkicks sale",
       "url": "https://www.superkicks.in/collections/sale/products.json",
       "type": "shopify",
-      "enabled": true
+      "enabled": true,
+      "weight": 5
     },
     {
       "name": "Superkicks Nike",
       "url": "https://www.superkicks.in/collections/nike/products.json",
       "type": "shopify",
-      "enabled": true
+      "enabled": true,
+      "weight": 5
     },
     {
       "name": "Superkicks Puma",
       "url": "https://www.superkicks.in/collections/puma/products.json",
       "type": "shopify",
-      "enabled": true
+      "enabled": true,
+      "weight": 5
     },
     {
       "name": "Superkicks Adidas",
       "url": "https://www.superkicks.in/collections/adidas/products.json",
       "type": "shopify",
-      "enabled": true
+      "enabled": true,
+      "weight": 5
     },
     {
       "name": "Fire-Boltt watches",
       "url": "https://www.fireboltt.com/collections/all/products.json",
       "type": "shopify",
-      "enabled": true
+      "enabled": true,
+      "weight": 0
     },
     {
       "name": "Noise electronics",
       "url": "https://www.gonoise.com/collections/all/products.json",
       "type": "shopify",
+      "enabled": true,
+      "weight": 0
+    },
+    {
+      "name": "Bonkers Corner (streetwear)",
+      "url": "https://www.bonkerscorner.com/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 10
+    },
+    {
+      "name": "Veirdo (youth fashion)",
+      "url": "https://www.veirdo.in/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 10
+    },
+    {
+      "name": "Bacca Bucci (sneakers)",
+      "url": "https://baccabucci.com/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 8
+    },
+    {
+      "name": "Mokobara (bags, accessories)",
+      "url": "https://www.mokobara.com/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 8
+    },
+    {
+      "name": "Jaywalking (fashion, fragrance)",
+      "url": "https://www.jaywalking.in/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 6
+    },
+    {
+      "name": "OFFDUTY India (streetwear)",
+      "url": "https://offduty.in/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 6
+    },
+    {
+      "name": "BOULT (audio, watches)",
+      "url": "https://www.boultaudio.com/collections/all/products.json",
+      "type": "shopify",
+      "enabled": true,
+      "weight": 3
+    },
+    {
+      "name": "Hypebeast (streetwear news)",
+      "url": "https://hypebeast.com/feed",
+      "type": "rss",
+      "content": true,
+      "enabled": true
+    },
+    {
+      "name": "Sneaker News",
+      "url": "https://sneakernews.com/feed/",
+      "type": "rss",
+      "content": true,
+      "enabled": true
+    },
+    {
+      "name": "Fashionista (fashion news)",
+      "url": "https://fashionista.com/.rss/full/",
+      "type": "rss",
+      "content": true,
       "enabled": true
     },
     {
@@ -167,18 +365,42 @@
   ],
   "probe_candidates": [
     {
+      "name": "Highsnobiety feed",
+      "url": "https://www.highsnobiety.com/feed/",
+      "type": "rss",
+      "content": true
+    },
+    {
+      "name": "Reddit r/streetwear RSS",
+      "url": "https://www.reddit.com/r/streetwear/new/.rss",
+      "type": "rss",
+      "content": true
+    },
+    {
+      "name": "Reddit r/Sneakers RSS",
+      "url": "https://www.reddit.com/r/Sneakers/new/.rss",
+      "type": "rss",
+      "content": true
+    },
+    {
+      "name": "Google News: sneakers India (robots.txt disallows search, use at own risk)",
+      "url": "https://news.google.com/rss/search?q=sneakers+india&hl=en-IN&gl=IN&ceid=IN:en",
+      "type": "rss",
+      "content": true
+    },
+    {
       "name": "boAt",
       "url": "https://www.boat-lifestyle.com/collections/all/products.json",
       "type": "shopify"
     },
     {
-      "name": "Snitch sale",
-      "url": "https://www.snitch.co.in/collections/sale/products.json",
+      "name": "Almost Gods (premium)",
+      "url": "https://almostgods.com/collections/all/products.json",
       "type": "shopify"
     },
     {
-      "name": "Crepdog Crew",
-      "url": "https://crepdogcrew.com/collections/all/products.json",
+      "name": "The Bear House",
+      "url": "https://thebearhouse.com/collections/all/products.json",
       "type": "shopify"
     }
   ]
