@@ -95,8 +95,8 @@
       "links_per_run": 25,
       "content_links_per_run": 6,
       "links_per_message": 9,
-      "max_messages_per_run": 4,
-      "max_messages_per_day": 60,
+      "max_messages_per_run": 30,
+      "max_messages_per_day": 400,
       "min_links_to_post": 8,
       "max_per_source": 4,
       "price_bands": [
@@ -116,7 +116,10 @@
         "insurance",
         "protection plan",
         "warranty"
-      ]
+      ],
+      "products_as_photos": true,
+      "photo_sleep_seconds": 3.5,
+      "photo_bonus": 30
     }
   },
   "product_type_keywords": {

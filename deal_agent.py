@@ -149,6 +149,13 @@ def extract_rss(page, base_url, content=False):
     return deals
 
 
+def _sized(src):
+    """Shopify CDN can resize: ask for 800px wide so Telegram never rejects a huge photo."""
+    if src and "cdn.shopify.com" in src and "width=" not in src:
+        return src + ("&" if "?" in src else "?") + "width=800"
+    return src
+
+
 def extract_shopify(page, base_url, any_price=False):
     """Shopify public storefront JSON: https://<store>/collections/<name>/products.json
     Prices are in the store's currency (assumed INR for Indian stores). Only items with
@@ -186,7 +193,7 @@ def extract_shopify(page, base_url, any_price=False):
                           "url": f'{root}/products/{pr["handle"]}', "was": best[1],
                           "full_price": best[1] is None, "kind": "deal",
                           "discount_pct": round((1 - best[0] / best[1]) * 100) if best[1] else None,
-                          "image": imgs[0].get("src") if imgs and isinstance(imgs[0], dict) else None,
+                          "image": _sized(imgs[0].get("src")) if imgs and isinstance(imgs[0], dict) else None,
                           "sizes": sizes[:8], "ptype": str(pr.get("product_type") or ""),
                           "tags": " ".join(t.strip() for t in tags)[:200]})
     return deals
@@ -361,6 +368,8 @@ def pick_digest(deals, dg, seen):
                 continue
         # score = a little discount/brand preference + randomness, so runs rotate through the catalog
         d["_s"] = rnd.random() * 40 + (d.get("discount_pct") or 0) * dg.get("discount_bias", 0.3)
+        if d.get("image"):
+            d["_s"] += dg.get("photo_bonus", 30)  # photo posts look better, so favor them
         pool.append(d)
     pool.sort(key=lambda d: -d["_s"])
     want_content = int(dg.get("content_links_per_run", 6))
@@ -399,7 +408,7 @@ def digest_messages(products, content, per_message):
     return msgs
 
 
-def run_digest(dg, deals, seen, token, channel, dry_run):
+def run_digest(dg, deals, seen, token, channel, dry_run, types_map=None):
     """Post 1-4 digest messages with 20+ links. Returns number of messages sent."""
     now = time.time()
     msgs_today = sum(1 for k, v in seen.items() if k.startswith("digmsg|") and v >= now - 86400)
@@ -411,24 +420,59 @@ def run_digest(dg, deals, seen, token, channel, dry_run):
     if total < int(dg.get("min_links_to_post", 8)):
         log.warning("digest: only %d new links, below min_links_to_post, skipping this run", total)
         return 0
-    msgs = digest_messages(products, content, int(dg.get("links_per_message", 9)))[:int(dg.get("max_messages_per_run", 4))]
-    sent = 0
-    for text, items in msgs:
-        if sent >= max(room, 0):
-            log.warning("digest: daily message cap reached")
-            break
+    max_msgs = int(dg.get("max_messages_per_run", 30))
+    photo_sleep = float(dg.get("photo_sleep_seconds", 3.5))  # ~17 msgs/min, under Telegram's 20/min channel limit
+    sent, now_seen = 0, []
+
+    def done(d):
+        seen[dig_key(d)] = now
+
+    def send_text(text, items):
+        nonlocal sent
+        if sent >= min(max_msgs, max(room, 0)):
+            log.warning("digest: message cap reached")
+            return False
         if dry_run:
-            print(f"--- digest message ({len(items)} links) ---\n{text}\n")
+            print(f"--- digest text message ({len(items)} links) ---\n{text}\n")
             sent += 1
-            continue
+            return True
         if not tg_send(token, channel, text, no_preview=True):
-            log.error("digest post failed (is the bot an admin of the channel?), will retry next run")
-            break
+            log.error("digest text post failed (is the bot an admin of the channel?), will retry next run")
+            return False
         for d in items:
-            seen[dig_key(d)] = now
+            done(d)
         seen[f"digmsg|{now:.0f}|{sent}"] = now
         sent += 1
         time.sleep(3)
+        return True
+
+    no_photo = []
+    if dg.get("products_as_photos", True):
+        for d in products:
+            if not d.get("image"):
+                no_photo.append(d)
+                continue
+            if sent >= min(max_msgs, max(room, 0)):
+                log.warning("digest: message cap reached")
+                break
+            caption = fmt(d, d["url"], False, "", types_map)
+            if dry_run:
+                print(f"--- digest PHOTO {d['image']} ---\n{caption}\n")
+                sent += 1
+                continue
+            if tg_send(token, channel, caption, photo=d["image"]):
+                done(d)
+                seen[f"digmsg|{now:.0f}|{sent}"] = now
+                sent += 1
+                time.sleep(photo_sleep)
+            else:
+                log.info("photo failed for %s, will use a text link instead", d["url"])
+                no_photo.append(d)
+    else:
+        no_photo = list(products)
+    for text, items in digest_messages(no_photo, content, int(dg.get("links_per_message", 9))):
+        if not send_text(text, items):
+            break
     return sent
 
 
@@ -659,7 +703,7 @@ def main():
                 log.error("send failed for %s, will retry next run", name)
                 break
     if digest_on:
-        sent += run_digest(dg, deals, seen, token, channel, args.dry_run)
+        sent += run_digest(dg, deals, seen, token, channel, args.dry_run, types_map)
 
     # ----- public channel: automatic quality rules, no manual picking -----
     ch = s.get("channel", {})
